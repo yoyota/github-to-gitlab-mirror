@@ -155,13 +155,41 @@ mod tests {
         let source  = tmp.path().join("source.git");
         let target  = tmp.path().join("target.git");
         let workdir = tmp.path().join("work");
+        // Scratch dir used to create a commit in the source bare repo.
+        let scratch = tmp.path().join("scratch");
 
-        for path in [&source, &target] {
+        // Create source bare repo.
+        std::process::Command::new("git")
+            .args(["init", "--bare", source.to_str().unwrap()])
+            .output().unwrap();
+
+        // Create target bare repo (simulates GitLab).
+        std::process::Command::new("git")
+            .args(["init", "--bare", target.to_str().unwrap()])
+            .output().unwrap();
+
+        // Clone source into a working tree, commit a file, then push back.
+        // This gives the bare source repo at least one ref so push --mirror works.
+        std::process::Command::new("git")
+            .args(["clone", source.to_str().unwrap(), scratch.to_str().unwrap()])
+            .output().unwrap();
+        std::fs::write(scratch.join("README.md"), "hello").unwrap();
+        for (k, v) in [("user.email", "test@test.com"), ("user.name", "Test")] {
             std::process::Command::new("git")
-                .args(["init", "--bare", path.to_str().unwrap()])
+                .args(["-C", scratch.to_str().unwrap(), "config", k, v])
                 .output().unwrap();
         }
+        std::process::Command::new("git")
+            .args(["-C", scratch.to_str().unwrap(), "add", "."])
+            .output().unwrap();
+        std::process::Command::new("git")
+            .args(["-C", scratch.to_str().unwrap(), "commit", "-m", "init"])
+            .output().unwrap();
+        std::process::Command::new("git")
+            .args(["-C", scratch.to_str().unwrap(), "push", "origin"])
+            .output().unwrap();
 
+        // Now the actual test: mirror-clone → mirror-push → cleanup.
         let clone_path = git::clone_mirror(
             "source",
             source.to_str().unwrap(),
