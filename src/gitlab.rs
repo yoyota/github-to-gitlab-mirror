@@ -19,6 +19,7 @@ pub struct GitLabClient {
 #[derive(Debug, Deserialize)]
 pub struct GitLabGroup {
     pub id: u64,
+    #[allow(dead_code)]
     pub full_path: String,
 }
 
@@ -26,6 +27,7 @@ pub struct GitLabGroup {
 pub struct GitLabProject {
     pub id: u64,
     pub path: String,
+    #[allow(dead_code)]
     pub ssh_url_to_repo: String,
     pub http_url_to_repo: String,
 }

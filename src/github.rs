@@ -12,6 +12,7 @@ use tracing::{debug, info, warn};
 pub struct GitHubRepo {
     pub name: String,
     pub ssh_url: String,
+    #[allow(dead_code)]
     pub clone_url: String,
     pub archived: bool,
     pub private: bool,
@@ -27,6 +28,7 @@ pub struct GitHubClient {
 }
 
 impl GitHubClient {
+    #[allow(dead_code)]
     pub fn new(org: &str, token: &str) -> Result<Self> {
         Self::new_with_base(org, token, "https://api.github.com")
     }

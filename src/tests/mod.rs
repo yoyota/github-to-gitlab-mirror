@@ -49,6 +49,7 @@ impl CallLog {
     pub fn calls(&self) -> Vec<RecordedCall> {
         self.0.lock().unwrap().clone()
     }
+    #[allow(dead_code)]
     pub fn count(&self) -> usize {
         self.0.lock().unwrap().len()
     }
@@ -189,6 +190,7 @@ impl MockGitRunner {
     }
     pub fn with_clone_error(mut self, msg: &str) -> Self { self.clone_error = Some(msg.into()); self }
     pub fn with_push_error(mut self, msg:  &str) -> Self { self.push_error  = Some(msg.into()); self }
+    #[allow(dead_code)]
     pub fn with_fetch_error(mut self, msg: &str) -> Self { self.fetch_error = Some(msg.into()); self }
 }
 
