@@ -168,9 +168,9 @@ impl ProjectSink for MockGitLab {
         })
     }
 
-    fn authenticated_remote(&self, repo_name: &str) -> String {
-        self.calls.push(RecordedCall::AuthenticatedRemote { repo_name: repo_name.to_string() });
-        format!("https://oauth2:{}@{}/{}/{}.git", self.token, self.host, self.group, repo_name)
+    fn authenticated_remote(&self, http_url: &str) -> String {
+        self.calls.push(RecordedCall::AuthenticatedRemote { repo_name: http_url.to_string() });
+        http_url.to_string()
     }
 }
 

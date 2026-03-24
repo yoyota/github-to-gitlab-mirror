@@ -22,42 +22,42 @@ mod tests {
     // ── authenticated_remote ──────────────────────────────────────────────────
 
     #[test]
-    fn authenticated_remote_format_is_correct() {
+    fn authenticated_remote_injects_token_into_https_url() {
         let c = GitLabClient::new("gitlab.com", "my-group", "glpat-abc123").unwrap();
         assert_eq!(
-            c.authenticated_remote("my-repo"),
+            c.authenticated_remote("https://gitlab.com/my-group/my-repo.git"),
             "https://oauth2:glpat-abc123@gitlab.com/my-group/my-repo.git"
         );
     }
 
     #[test]
-    fn authenticated_remote_self_hosted() {
+    fn authenticated_remote_self_hosted_https() {
         let c = GitLabClient::new("git.example.internal", "devops", "secret").unwrap();
         assert_eq!(
-            c.authenticated_remote("infra"),
+            c.authenticated_remote("https://git.example.internal/devops/infra.git"),
             "https://oauth2:secret@git.example.internal/devops/infra.git"
         );
     }
 
     #[test]
-    fn authenticated_remote_ends_with_single_dot_git() {
+    fn authenticated_remote_local_path_returned_as_is() {
         let c = GitLabClient::new("gitlab.com", "org", "tok").unwrap();
-        let url = c.authenticated_remote("repo");
-        assert!(url.ends_with(".git"));
-        assert!(!url.ends_with(".git.git"));
+        let local = "/tmp/repos/target.git";
+        assert_eq!(c.authenticated_remote(local), local);
     }
 
     #[test]
     fn authenticated_remote_contains_oauth2_prefix() {
         let c = GitLabClient::new("gitlab.com", "org", "mytoken").unwrap();
-        assert!(c.authenticated_remote("repo").contains("oauth2:mytoken@"));
+        let url = c.authenticated_remote("https://gitlab.com/org/repo.git");
+        assert!(url.contains("oauth2:mytoken@"));
     }
 
     #[test]
     fn authenticated_remote_embeds_token_verbatim() {
         let token = "glpat-ABC123_xyz-456";
         let c = GitLabClient::new("gitlab.com", "org", token).unwrap();
-        assert!(c.authenticated_remote("repo").contains(token));
+        assert!(c.authenticated_remote("https://gitlab.com/org/repo.git").contains(token));
     }
 
     // ── resolve_group_id ──────────────────────────────────────────────────────

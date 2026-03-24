@@ -39,7 +39,7 @@ pub trait ProjectSink: Send + Sync {
         visibility: &str,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_>>;
 
-    fn authenticated_remote(&self, repo_name: &str) -> String;
+    fn authenticated_remote(&self, http_url: &str) -> String;
 }
 
 pub trait GitRunner: Send + Sync {
@@ -97,8 +97,8 @@ impl ProjectSink for GitLabClient {
         Box::pin(async move { self.ensure_project(group_id, &repo_name, &visibility).await })
     }
 
-    fn authenticated_remote(&self, repo_name: &str) -> String {
-        self.authenticated_remote(repo_name)
+    fn authenticated_remote(&self, http_url: &str) -> String {
+        self.authenticated_remote(http_url)
     }
 }
 
@@ -312,7 +312,8 @@ async fn mirror_one(
 
     // Ensure the GitLab project exists
     let project = gitlab.ensure_project(group_id, name, &config.visibility).await?;
-    let gl_remote = gitlab.authenticated_remote(name);
+    // Inject credentials into the URL returned by the API, not reconstructed from fields.
+    let gl_remote = gitlab.authenticated_remote(&project.http_url_to_repo);
 
     // Clone or update
     if clone_path.exists() {

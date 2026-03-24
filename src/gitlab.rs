@@ -146,12 +146,18 @@ impl GitLabClient {
         Ok(project)
     }
 
-    /// Builds an authenticated HTTPS remote URL embedding the token,
-    /// so `git push` never prompts for credentials.
-    pub fn authenticated_remote(&self, repo_name: &str) -> String {
-        format!(
-            "https://oauth2:{}@{}/{}/{}.git",
-            self.token, self.host, self.group, repo_name
-        )
+    /// Injects the token into the project's http_url_to_repo so `git push`
+    /// never prompts for credentials. Local file paths are returned unchanged.
+    pub fn authenticated_remote(&self, http_url: &str) -> String {
+        if !http_url.starts_with("http://") && !http_url.starts_with("https://") {
+            return http_url.to_string();
+        }
+        if let Some(rest) = http_url.strip_prefix("https://") {
+            return format!("https://oauth2:{}@{}", self.token, rest);
+        }
+        if let Some(rest) = http_url.strip_prefix("http://") {
+            return format!("http://oauth2:{}@{}", self.token, rest);
+        }
+        http_url.to_string()
     }
 }
