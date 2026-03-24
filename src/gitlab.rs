@@ -47,11 +47,18 @@ impl GitLabClient {
         Self::new_with_base(host, group, token, &base_url)
     }
 
-    pub fn new_with_base(host: &str, group: &str, token: &str, base_url: &str) -> Result<Self> {
+    pub fn new_with_base(
+        host: &str,
+        group: &str,
+        token: &str,
+        base_url: &str,
+    ) -> Result<Self> {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
             "PRIVATE-TOKEN",
-            token.parse().map_err(|_| MigrationError::Config("Invalid GitLab token format".into()))?,
+            token.parse().map_err(|_| {
+                MigrationError::Config("Invalid GitLab token format".into())
+            })?,
         );
 
         let client = Client::builder()
@@ -79,7 +86,12 @@ impl GitLabClient {
         let url = self.api_url(&format!("groups/{}", encoded));
         debug!("Resolving GitLab group: {}", self.group);
 
-        let resp = self.client.get(&url).send().await.map_err(MigrationError::Http)?;
+        let resp = self
+            .client
+            .get(&url)
+            .send()
+            .await
+            .map_err(MigrationError::Http)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
@@ -93,19 +105,30 @@ impl GitLabClient {
             });
         }
 
-        let group: GitLabGroup = resp.json().await.map_err(MigrationError::Http)?;
+        let group: GitLabGroup =
+            resp.json().await.map_err(MigrationError::Http)?;
         Ok(group.id)
     }
 
     /// Returns the existing project if found, or `None`.
-    pub async fn find_project(&self, group_id: u64, repo_name: &str) -> Result<Option<GitLabProject>> {
+    pub async fn find_project(
+        &self,
+        group_id: u64,
+        repo_name: &str,
+    ) -> Result<Option<GitLabProject>> {
         let url = self.api_url(&format!(
             "groups/{}/projects?search={}&per_page=10",
             group_id, repo_name
         ));
 
-        let resp = self.client.get(&url).send().await.map_err(MigrationError::Http)?;
-        let projects: Vec<GitLabProject> = resp.json().await.map_err(MigrationError::Http)?;
+        let resp = self
+            .client
+            .get(&url)
+            .send()
+            .await
+            .map_err(MigrationError::Http)?;
+        let projects: Vec<GitLabProject> =
+            resp.json().await.map_err(MigrationError::Http)?;
 
         // Search returns fuzzy matches — only return an exact path match.
         Ok(projects.into_iter().find(|p| p.path == repo_name))
@@ -133,25 +156,36 @@ impl GitLabClient {
         };
 
         let url = self.api_url("projects");
-        let resp = self.client.post(&url).json(&payload).send().await.map_err(MigrationError::Http)?;
+        let resp = self
+            .client
+            .post(&url)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(MigrationError::Http)?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();
             return Err(MigrationError::GitLabApi {
                 repo: repo_name.to_string(),
-                message: format!("Failed to create project. HTTP {}: {}", status, body),
+                message: format!(
+                    "Failed to create project. HTTP {}: {}",
+                    status, body
+                ),
             });
         }
 
-        let project: GitLabProject = resp.json().await.map_err(MigrationError::Http)?;
+        let project: GitLabProject =
+            resp.json().await.map_err(MigrationError::Http)?;
         Ok(project)
     }
 
     /// Injects the token into the project's http_url_to_repo so `git push`
     /// never prompts for credentials. Local file paths are returned unchanged.
     pub fn authenticated_remote(&self, http_url: &str) -> String {
-        if !http_url.starts_with("http://") && !http_url.starts_with("https://") {
+        if !http_url.starts_with("http://") && !http_url.starts_with("https://")
+        {
             return http_url.to_string();
         }
         if let Some(rest) = http_url.strip_prefix("https://") {

@@ -19,9 +19,14 @@ use tracing_subscriber::{fmt, EnvFilter};
 async fn main() {
     let config = Config::parse();
 
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("github_to_gitlab=info,reqwest=warn,hyper=warn"));
-    fmt().with_env_filter(filter).without_time().compact().init();
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        EnvFilter::new("github_to_gitlab=info,reqwest=warn,hyper=warn")
+    });
+    fmt()
+        .with_env_filter(filter)
+        .without_time()
+        .compact()
+        .init();
 
     print_banner(&config);
 
@@ -56,8 +61,16 @@ fn print_banner(config: &Config) {
         "│".dimmed()
     );
     println!("{}", "└─────────────────────────────────────────┘".dimmed());
-    println!("  Source:  {} / {}", "github.com".dimmed(), config.github_org.yellow());
-    println!("  Target:  {} / {}", config.gitlab_host.dimmed(), config.gitlab_group.yellow());
+    println!(
+        "  Source:  {} / {}",
+        "github.com".dimmed(),
+        config.github_org.yellow()
+    );
+    println!(
+        "  Target:  {} / {}",
+        config.gitlab_host.dimmed(),
+        config.gitlab_group.yellow()
+    );
     println!("  Workdir: {}", config.workdir.dimmed());
     if config.dry_run {
         println!("  {}", "[ DRY RUN ]".yellow().bold());

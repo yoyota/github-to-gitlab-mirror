@@ -7,7 +7,10 @@
 mod tests {
     use crate::{
         migrator::Migrator,
-        tests::{make_repo, test_config, CallLog, MockGitHub, MockGitLab, MockGitRunner},
+        tests::{
+            make_repo, test_config, CallLog, MockGitHub, MockGitLab,
+            MockGitRunner,
+        },
     };
     use std::sync::Arc;
     use tempfile::TempDir;
@@ -39,10 +42,15 @@ mod tests {
         let tmp = TempDir::new().unwrap();
         let (result, _) = run(
             &tmp,
-            MockGitHub::returning(vec![make_repo("a"), make_repo("b"), make_repo("c")]),
+            MockGitHub::returning(vec![
+                make_repo("a"),
+                make_repo("b"),
+                make_repo("c"),
+            ]),
             MockGitLab::new(1),
             MockGitRunner::succeeding(),
-        ).await;
+        )
+        .await;
         let summary = result.unwrap();
         assert_eq!(summary.total, 3);
         assert_eq!(summary.succeeded, 3);
@@ -57,7 +65,8 @@ mod tests {
             MockGitHub::returning(vec![make_repo("r1"), make_repo("r2")]),
             MockGitLab::new(1),
             MockGitRunner::succeeding(),
-        ).await;
+        )
+        .await;
         result.unwrap();
         assert_eq!(git_calls.count_of("push"), 2);
     }
@@ -84,7 +93,11 @@ mod tests {
 
         assert_eq!(summary.total, 1);
         assert_eq!(summary.succeeded, 0);
-        assert_eq!(gitlab_calls.count_of("ensure"), 0, "dry-run must not create projects");
+        assert_eq!(
+            gitlab_calls.count_of("ensure"),
+            0,
+            "dry-run must not create projects"
+        );
         assert_eq!(git_calls.count_of("push"), 0, "dry-run must not push");
     }
 
@@ -101,8 +114,10 @@ mod tests {
             MockGitHub::returning(vec![make_repo("good"), make_repo("bad")]),
             MockGitLab::new(1),
             git,
-        ).await;
-        let summary = result.expect("run() itself should be Ok even when repos fail");
+        )
+        .await;
+        let summary =
+            result.expect("run() itself should be Ok even when repos fail");
         assert_eq!(summary.total, 2);
         assert_eq!(summary.failed.len(), 2);
     }
@@ -110,13 +125,15 @@ mod tests {
     #[tokio::test]
     async fn failed_repo_name_and_reason_recorded() {
         let tmp = TempDir::new().unwrap();
-        let git = MockGitRunner::succeeding().with_push_error("connection refused");
+        let git =
+            MockGitRunner::succeeding().with_push_error("connection refused");
         let (result, _) = run(
             &tmp,
             MockGitHub::returning(vec![make_repo("failing-repo")]),
             MockGitLab::new(1),
             git,
-        ).await;
+        )
+        .await;
         let summary = result.unwrap();
         assert_eq!(summary.failed[0].0, "failing-repo");
         assert!(summary.failed[0].1.contains("connection refused"));
@@ -125,13 +142,15 @@ mod tests {
     #[tokio::test]
     async fn gitlab_project_error_recorded_per_repo() {
         let tmp = TempDir::new().unwrap();
-        let gitlab = MockGitLab::new(1).with_project_error("namespace quota exceeded");
+        let gitlab =
+            MockGitLab::new(1).with_project_error("namespace quota exceeded");
         let (result, _) = run(
             &tmp,
             MockGitHub::returning(vec![make_repo("repo")]),
             gitlab,
             MockGitRunner::succeeding(),
-        ).await;
+        )
+        .await;
         let summary = result.unwrap();
         assert_eq!(summary.failed.len(), 1);
         assert!(summary.failed[0].1.contains("namespace quota exceeded"));
@@ -148,7 +167,8 @@ mod tests {
             MockGitHub::returning(vec![make_repo("repo")]),
             gitlab,
             MockGitRunner::succeeding(),
-        ).await;
+        )
+        .await;
         assert!(result.is_err());
     }
 
@@ -160,7 +180,8 @@ mod tests {
             MockGitHub::failing("rate limit exceeded"),
             MockGitLab::new(1),
             MockGitRunner::succeeding(),
-        ).await;
+        )
+        .await;
         let err = result.unwrap_err();
         assert!(err.to_string().contains("rate limit exceeded"));
     }
@@ -186,7 +207,11 @@ mod tests {
         );
         migrator.run().await.unwrap();
 
-        assert_eq!(git_calls.count_of("fetch"), 1, "should fetch when clone exists");
+        assert_eq!(
+            git_calls.count_of("fetch"),
+            1,
+            "should fetch when clone exists"
+        );
         assert_eq!(git_calls.count_of("clone"), 0, "should not re-clone");
     }
 
@@ -204,7 +229,11 @@ mod tests {
         );
         migrator.run().await.unwrap();
 
-        assert_eq!(git_calls.count_of("clone"), 1, "should clone when no existing bare clone");
+        assert_eq!(
+            git_calls.count_of("clone"),
+            1,
+            "should clone when no existing bare clone"
+        );
         assert_eq!(git_calls.count_of("fetch"), 0);
     }
 }

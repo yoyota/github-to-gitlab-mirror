@@ -16,10 +16,13 @@ async fn run_git(args: &[&str], cwd: Option<&Path>) -> Result<String> {
 
     debug!("git {}", args.join(" "));
 
-    let output = cmd.output().await.map_err(|e| MigrationError::GitOperation {
-        repo: "git".into(),
-        message: format!("Failed to spawn git: {e}"),
-    })?;
+    let output =
+        cmd.output()
+            .await
+            .map_err(|e| MigrationError::GitOperation {
+                repo: "git".into(),
+                message: format!("Failed to spawn git: {e}"),
+            })?;
 
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
@@ -37,12 +40,18 @@ pub fn bare_clone_path(workdir: &str, repo_name: &str) -> PathBuf {
 }
 
 /// Performs a fresh `git clone --mirror` into `<workdir>/<repo>.git`.
-pub async fn clone_mirror(repo_name: &str, source_url: &str, workdir: &str) -> Result<PathBuf> {
+pub async fn clone_mirror(
+    repo_name: &str,
+    source_url: &str,
+    workdir: &str,
+) -> Result<PathBuf> {
     let target = bare_clone_path(workdir, repo_name);
 
-    tokio::fs::create_dir_all(workdir).await.map_err(|e| MigrationError::GitOperation {
-        repo: repo_name.to_string(),
-        message: format!("Could not create workdir: {e}"),
+    tokio::fs::create_dir_all(workdir).await.map_err(|e| {
+        MigrationError::GitOperation {
+            repo: repo_name.to_string(),
+            message: format!("Could not create workdir: {e}"),
+        }
     })?;
 
     run_git(
@@ -70,7 +79,11 @@ pub async fn fetch_all(repo_name: &str, clone_path: &Path) -> Result<()> {
 }
 
 /// Pushes all refs to `remote_url` using `--mirror`.
-pub async fn push_mirror(repo_name: &str, clone_path: &Path, remote_url: &str) -> Result<()> {
+pub async fn push_mirror(
+    repo_name: &str,
+    clone_path: &Path,
+    remote_url: &str,
+) -> Result<()> {
     // Remove any previous "gitlab" remote so we can safely re-add it.
     let _ = run_git(&["remote", "remove", "gitlab"], Some(clone_path)).await;
 
@@ -93,8 +106,10 @@ pub async fn push_mirror(repo_name: &str, clone_path: &Path, remote_url: &str) -
 
 /// Removes the bare clone directory from disk.
 pub async fn cleanup(repo_name: &str, clone_path: &Path) -> Result<()> {
-    tokio::fs::remove_dir_all(clone_path).await.map_err(|e| MigrationError::GitOperation {
-        repo: repo_name.to_string(),
-        message: format!("cleanup failed: {e}"),
+    tokio::fs::remove_dir_all(clone_path).await.map_err(|e| {
+        MigrationError::GitOperation {
+            repo: repo_name.to_string(),
+            message: format!("cleanup failed: {e}"),
+        }
     })
 }

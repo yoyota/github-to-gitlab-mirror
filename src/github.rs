@@ -33,7 +33,11 @@ impl GitHubClient {
         Self::new_with_base(org, token, "https://api.github.com")
     }
 
-    pub fn new_with_base(org: &str, token: &str, base_url: &str) -> Result<Self> {
+    pub fn new_with_base(
+        org: &str,
+        token: &str,
+        base_url: &str,
+    ) -> Result<Self> {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(
             reqwest::header::ACCEPT,
@@ -81,9 +85,13 @@ impl GitHubClient {
     async fn list_repos_via_gh_cli(&self) -> Result<Vec<GitHubRepo>> {
         let output = tokio::process::Command::new("gh")
             .args([
-                "repo", "list", &self.org,
-                "--limit", "1000",
-                "--json", "name,sshUrl,url,isArchived,isPrivate,defaultBranchRef",
+                "repo",
+                "list",
+                &self.org,
+                "--limit",
+                "1000",
+                "--json",
+                "name,sshUrl,url,isArchived,isPrivate,defaultBranchRef",
             ])
             .output()
             .await
@@ -114,23 +122,26 @@ impl GitHubClient {
         }
 
         let raw: Vec<GhRepo> = serde_json::from_slice(&output.stdout)?;
-        let repos: Vec<GitHubRepo> = raw.into_iter().map(|r| {
-            let default_branch = r
-                .default_branch_ref
-                .as_ref()
-                .and_then(|v| v.get("name"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("main")
-                .to_string();
-            GitHubRepo {
-                name: r.name,
-                ssh_url: r.ssh_url,
-                clone_url: format!("{}.git", r.url),
-                archived: r.is_archived,
-                private: r.is_private,
-                default_branch,
-            }
-        }).collect();
+        let repos: Vec<GitHubRepo> = raw
+            .into_iter()
+            .map(|r| {
+                let default_branch = r
+                    .default_branch_ref
+                    .as_ref()
+                    .and_then(|v| v.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("main")
+                    .to_string();
+                GitHubRepo {
+                    name: r.name,
+                    ssh_url: r.ssh_url,
+                    clone_url: format!("{}.git", r.url),
+                    archived: r.is_archived,
+                    private: r.is_private,
+                    default_branch,
+                }
+            })
+            .collect();
 
         info!("gh CLI returned {} repositories", repos.len());
         Ok(repos)
@@ -142,7 +153,10 @@ impl GitHubClient {
 
     /// Inner implementation with a configurable page size — used directly by
     /// tests so they don't need to synthesise 100-item pages.
-    pub async fn list_repos_via_api_paged(&self, per_page: usize) -> Result<Vec<GitHubRepo>> {
+    pub async fn list_repos_via_api_paged(
+        &self,
+        per_page: usize,
+    ) -> Result<Vec<GitHubRepo>> {
         let mut all_repos: Vec<GitHubRepo> = Vec::new();
         let mut page = 1u32;
 
@@ -153,7 +167,12 @@ impl GitHubClient {
             );
             debug!("Fetching GitHub page {}", page);
 
-            let response = self.client.get(&url).send().await.map_err(MigrationError::Http)?;
+            let response = self
+                .client
+                .get(&url)
+                .send()
+                .await
+                .map_err(MigrationError::Http)?;
 
             if !response.status().is_success() {
                 let status = response.status();
@@ -164,7 +183,8 @@ impl GitHubClient {
                 });
             }
 
-            let batch: Vec<GitHubRepo> = response.json().await.map_err(MigrationError::Http)?;
+            let batch: Vec<GitHubRepo> =
+                response.json().await.map_err(MigrationError::Http)?;
             let count = batch.len();
             all_repos.extend(batch);
 
@@ -175,7 +195,11 @@ impl GitHubClient {
             page += 1;
         }
 
-        info!("REST API returned {} repositories (across {} pages)", all_repos.len(), page);
+        info!(
+            "REST API returned {} repositories (across {} pages)",
+            all_repos.len(),
+            page
+        );
         Ok(all_repos)
     }
 }

@@ -12,8 +12,8 @@
 pub mod git_tests;
 pub mod github_tests;
 pub mod gitlab_tests;
-pub mod migrator_tests;
 pub mod integration_tests;
+pub mod migrator_tests;
 
 use crate::{
     error::{MigrationError, Result},
@@ -32,11 +32,26 @@ use std::{
 pub enum RecordedCall {
     ListRepos,
     ResolveGroupId,
-    EnsureProject { group_id: u64, repo_name: String, visibility: String },
-    AuthenticatedRemote { repo_name: String },
-    CloneMirror { repo_name: String, source_url: String, workdir: String },
-    FetchAll { repo_name: String },
-    PushMirror { repo_name: String, remote_url: String },
+    EnsureProject {
+        group_id: u64,
+        repo_name: String,
+        visibility: String,
+    },
+    AuthenticatedRemote {
+        repo_name: String,
+    },
+    CloneMirror {
+        repo_name: String,
+        source_url: String,
+        workdir: String,
+    },
+    FetchAll {
+        repo_name: String,
+    },
+    PushMirror {
+        repo_name: String,
+        remote_url: String,
+    },
 }
 
 #[derive(Default, Clone)]
@@ -54,14 +69,17 @@ impl CallLog {
         self.0.lock().unwrap().len()
     }
     pub fn count_of(&self, kind: &str) -> usize {
-        self.calls().iter().filter(|c| match (kind, c) {
-            ("clone",   RecordedCall::CloneMirror { .. })   => true,
-            ("fetch",   RecordedCall::FetchAll { .. })      => true,
-            ("push",    RecordedCall::PushMirror { .. })    => true,
-            ("ensure",  RecordedCall::EnsureProject { .. }) => true,
-            ("resolve", RecordedCall::ResolveGroupId)       => true,
-            _ => false,
-        }).count()
+        self.calls()
+            .iter()
+            .filter(|c| match (kind, c) {
+                ("clone", RecordedCall::CloneMirror { .. }) => true,
+                ("fetch", RecordedCall::FetchAll { .. }) => true,
+                ("push", RecordedCall::PushMirror { .. }) => true,
+                ("ensure", RecordedCall::EnsureProject { .. }) => true,
+                ("resolve", RecordedCall::ResolveGroupId) => true,
+                _ => false,
+            })
+            .count()
     }
 }
 
@@ -75,24 +93,40 @@ pub struct MockGitHub {
 
 impl MockGitHub {
     pub fn returning(repos: Vec<GitHubRepo>) -> Self {
-        Self { repos, error: None, calls: CallLog::default() }
+        Self {
+            repos,
+            error: None,
+            calls: CallLog::default(),
+        }
     }
     pub fn failing(msg: &str) -> Self {
-        Self { repos: vec![], error: Some(msg.into()), calls: CallLog::default() }
+        Self {
+            repos: vec![],
+            error: Some(msg.into()),
+            calls: CallLog::default(),
+        }
     }
 }
 
 impl RepoSource for MockGitHub {
     fn list_repos(
         &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<GitHubRepo>>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Vec<GitHubRepo>>>
+                + Send
+                + '_,
+        >,
+    > {
         self.calls.push(RecordedCall::ListRepos);
         let repos = self.repos.clone();
         let error = self.error.clone();
         Box::pin(async move {
             match error {
-                Some(msg) => Err(MigrationError::GitHubApi { repo: "mock".into(), message: msg }),
+                Some(msg) => Err(MigrationError::GitHubApi {
+                    repo: "mock".into(),
+                    message: msg,
+                }),
                 None => Ok(repos),
             }
         })
@@ -124,24 +158,30 @@ impl MockGitLab {
         }
     }
     pub fn with_group_id_error(mut self, msg: &str) -> Self {
-        self.group_id_error = Some(msg.into()); self
+        self.group_id_error = Some(msg.into());
+        self
     }
     pub fn with_project_error(mut self, msg: &str) -> Self {
-        self.project_error = Some(msg.into()); self
+        self.project_error = Some(msg.into());
+        self
     }
 }
 
 impl ProjectSink for MockGitLab {
     fn resolve_group_id(
         &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>,
+    > {
         self.calls.push(RecordedCall::ResolveGroupId);
-        let id  = self.group_id;
+        let id = self.group_id;
         let err = self.group_id_error.clone();
         Box::pin(async move {
             match err {
-                Some(msg) => Err(MigrationError::GitLabApi { repo: "mock-group".into(), message: msg }),
+                Some(msg) => Err(MigrationError::GitLabApi {
+                    repo: "mock-group".into(),
+                    message: msg,
+                }),
                 None => Ok(id),
             }
         })
@@ -152,8 +192,11 @@ impl ProjectSink for MockGitLab {
         group_id: u64,
         repo_name: &str,
         visibility: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_,
+        >,
+    > {
         self.calls.push(RecordedCall::EnsureProject {
             group_id,
             repo_name: repo_name.to_string(),
@@ -163,14 +206,19 @@ impl ProjectSink for MockGitLab {
         let err = self.project_error.clone();
         Box::pin(async move {
             match err {
-                Some(msg) => Err(MigrationError::GitLabApi { repo: project.path.clone(), message: msg }),
+                Some(msg) => Err(MigrationError::GitLabApi {
+                    repo: project.path.clone(),
+                    message: msg,
+                }),
                 None => Ok(project),
             }
         })
     }
 
     fn authenticated_remote(&self, http_url: &str) -> String {
-        self.calls.push(RecordedCall::AuthenticatedRemote { repo_name: http_url.to_string() });
+        self.calls.push(RecordedCall::AuthenticatedRemote {
+            repo_name: http_url.to_string(),
+        });
         http_url.to_string()
     }
 }
@@ -180,18 +228,32 @@ impl ProjectSink for MockGitLab {
 pub struct MockGitRunner {
     pub clone_error: Option<String>,
     pub fetch_error: Option<String>,
-    pub push_error:  Option<String>,
+    pub push_error: Option<String>,
     pub calls: CallLog,
 }
 
 impl MockGitRunner {
     pub fn succeeding() -> Self {
-        Self { clone_error: None, fetch_error: None, push_error: None, calls: CallLog::default() }
+        Self {
+            clone_error: None,
+            fetch_error: None,
+            push_error: None,
+            calls: CallLog::default(),
+        }
     }
-    pub fn with_clone_error(mut self, msg: &str) -> Self { self.clone_error = Some(msg.into()); self }
-    pub fn with_push_error(mut self, msg:  &str) -> Self { self.push_error  = Some(msg.into()); self }
+    pub fn with_clone_error(mut self, msg: &str) -> Self {
+        self.clone_error = Some(msg.into());
+        self
+    }
+    pub fn with_push_error(mut self, msg: &str) -> Self {
+        self.push_error = Some(msg.into());
+        self
+    }
     #[allow(dead_code)]
-    pub fn with_fetch_error(mut self, msg: &str) -> Self { self.fetch_error = Some(msg.into()); self }
+    pub fn with_fetch_error(mut self, msg: &str) -> Self {
+        self.fetch_error = Some(msg.into());
+        self
+    }
 }
 
 impl GitRunner for MockGitRunner {
@@ -200,18 +262,22 @@ impl GitRunner for MockGitRunner {
         repo_name: &str,
         source_url: &str,
         workdir: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<PathBuf>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<PathBuf>> + Send + '_>,
+    > {
         self.calls.push(RecordedCall::CloneMirror {
             repo_name: repo_name.to_string(),
             source_url: source_url.to_string(),
             workdir: workdir.to_string(),
         });
         let path = PathBuf::from(workdir).join(format!("{}.git", repo_name));
-        let err  = self.clone_error.clone();
+        let err = self.clone_error.clone();
         Box::pin(async move {
             match err {
-                Some(msg) => Err(MigrationError::GitOperation { repo: "mock".into(), message: msg }),
+                Some(msg) => Err(MigrationError::GitOperation {
+                    repo: "mock".into(),
+                    message: msg,
+                }),
                 None => Ok(path),
             }
         })
@@ -221,13 +287,19 @@ impl GitRunner for MockGitRunner {
         &self,
         repo_name: &str,
         _clone_path: &Path,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>
-    {
-        self.calls.push(RecordedCall::FetchAll { repo_name: repo_name.to_string() });
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<()>> + Send + '_>,
+    > {
+        self.calls.push(RecordedCall::FetchAll {
+            repo_name: repo_name.to_string(),
+        });
         let err = self.fetch_error.clone();
         Box::pin(async move {
             match err {
-                Some(msg) => Err(MigrationError::GitOperation { repo: "mock".into(), message: msg }),
+                Some(msg) => Err(MigrationError::GitOperation {
+                    repo: "mock".into(),
+                    message: msg,
+                }),
                 None => Ok(()),
             }
         })
@@ -238,8 +310,9 @@ impl GitRunner for MockGitRunner {
         repo_name: &str,
         _clone_path: &Path,
         remote_url: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<()>> + Send + '_>,
+    > {
         self.calls.push(RecordedCall::PushMirror {
             repo_name: repo_name.to_string(),
             remote_url: remote_url.to_string(),
@@ -247,7 +320,10 @@ impl GitRunner for MockGitRunner {
         let err = self.push_error.clone();
         Box::pin(async move {
             match err {
-                Some(msg) => Err(MigrationError::GitOperation { repo: "mock".into(), message: msg }),
+                Some(msg) => Err(MigrationError::GitOperation {
+                    repo: "mock".into(),
+                    message: msg,
+                }),
                 None => Ok(()),
             }
         })
@@ -275,8 +351,14 @@ pub fn make_project(name: &str) -> GitLabProject {
     GitLabProject {
         id: 42,
         path: name.to_string(),
-        ssh_url_to_repo: format!("git@gitlab.example.com:test-group/{}.git", name),
-        http_url_to_repo: format!("https://gitlab.example.com/test-group/{}.git", name),
+        ssh_url_to_repo: format!(
+            "git@gitlab.example.com:test-group/{}.git",
+            name
+        ),
+        http_url_to_repo: format!(
+            "https://gitlab.example.com/test-group/{}.git",
+            name
+        ),
     }
 }
 

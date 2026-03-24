@@ -24,20 +24,32 @@ use tracing::{error, info};
 pub trait RepoSource: Send + Sync {
     fn list_repos(
         &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<GitHubRepo>>> + Send + '_>>;
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Vec<GitHubRepo>>>
+                + Send
+                + '_,
+        >,
+    >;
 }
 
 pub trait ProjectSink: Send + Sync {
     fn resolve_group_id(
         &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>>;
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>,
+    >;
 
     fn ensure_project(
         &self,
         group_id: u64,
         repo_name: &str,
         visibility: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_>>;
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_,
+        >,
+    >;
 
     fn authenticated_remote(&self, http_url: &str) -> String;
 }
@@ -48,20 +60,26 @@ pub trait GitRunner: Send + Sync {
         repo_name: &str,
         source_url: &str,
         workdir: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<PathBuf>> + Send + '_>>;
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<PathBuf>> + Send + '_>,
+    >;
 
     fn fetch_all(
         &self,
         repo_name: &str,
         clone_path: &std::path::Path,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>;
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<()>> + Send + '_>,
+    >;
 
     fn push_mirror(
         &self,
         repo_name: &str,
         clone_path: &std::path::Path,
         remote_url: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>;
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<()>> + Send + '_>,
+    >;
 
     fn bare_clone_path(&self, workdir: &str, repo_name: &str) -> PathBuf;
 }
@@ -71,8 +89,13 @@ pub trait GitRunner: Send + Sync {
 impl RepoSource for GitHubClient {
     fn list_repos(
         &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<GitHubRepo>>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<Vec<GitHubRepo>>>
+                + Send
+                + '_,
+        >,
+    > {
         Box::pin(self.list_repos())
     }
 }
@@ -80,8 +103,9 @@ impl RepoSource for GitHubClient {
 impl ProjectSink for GitLabClient {
     fn resolve_group_id(
         &self,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<u64>> + Send + '_>,
+    > {
         Box::pin(self.resolve_group_id())
     }
 
@@ -90,11 +114,16 @@ impl ProjectSink for GitLabClient {
         group_id: u64,
         repo_name: &str,
         visibility: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<Output = Result<GitLabProject>> + Send + '_,
+        >,
+    > {
         let repo_name = repo_name.to_string();
         let visibility = visibility.to_string();
-        Box::pin(async move { self.ensure_project(group_id, &repo_name, &visibility).await })
+        Box::pin(async move {
+            self.ensure_project(group_id, &repo_name, &visibility).await
+        })
     }
 
     fn authenticated_remote(&self, http_url: &str) -> String {
@@ -111,20 +140,24 @@ impl GitRunner for RealGitRunner {
         repo_name: &str,
         source_url: &str,
         workdir: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<PathBuf>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<PathBuf>> + Send + '_>,
+    > {
         let repo_name = repo_name.to_string();
         let source_url = source_url.to_string();
         let workdir = workdir.to_string();
-        Box::pin(async move { git::clone_mirror(&repo_name, &source_url, &workdir).await })
+        Box::pin(async move {
+            git::clone_mirror(&repo_name, &source_url, &workdir).await
+        })
     }
 
     fn fetch_all(
         &self,
         repo_name: &str,
         clone_path: &std::path::Path,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<()>> + Send + '_>,
+    > {
         let repo_name = repo_name.to_string();
         let clone_path = clone_path.to_path_buf();
         Box::pin(async move { git::fetch_all(&repo_name, &clone_path).await })
@@ -135,12 +168,15 @@ impl GitRunner for RealGitRunner {
         repo_name: &str,
         clone_path: &std::path::Path,
         remote_url: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>>
-    {
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<()>> + Send + '_>,
+    > {
         let repo_name = repo_name.to_string();
         let clone_path = clone_path.to_path_buf();
         let remote_url = remote_url.to_string();
-        Box::pin(async move { git::push_mirror(&repo_name, &clone_path, &remote_url).await })
+        Box::pin(async move {
+            git::push_mirror(&repo_name, &clone_path, &remote_url).await
+        })
     }
 
     fn bare_clone_path(&self, workdir: &str, repo_name: &str) -> PathBuf {
@@ -161,8 +197,14 @@ impl MigrationSummary {
     pub fn print(&self) {
         println!("\n{}", "═══════ Migration Summary ═══════".bold());
         println!("  Total repos:  {}", self.total);
-        println!("  Succeeded:    {}", self.succeeded.to_string().green().bold());
-        println!("  Failed:       {}", self.failed.len().to_string().red().bold());
+        println!(
+            "  Succeeded:    {}",
+            self.succeeded.to_string().green().bold()
+        );
+        println!(
+            "  Failed:       {}",
+            self.failed.len().to_string().red().bold()
+        );
 
         if !self.failed.is_empty() {
             println!("\n{}", "Failed repositories:".red().bold());
@@ -171,7 +213,10 @@ impl MigrationSummary {
                 println!("    └─ {}", reason.dimmed());
             }
         } else {
-            println!("\n{}", "✓ All repositories migrated successfully!".green().bold());
+            println!(
+                "\n{}",
+                "✓ All repositories migrated successfully!".green().bold()
+            );
         }
     }
 }
@@ -239,7 +284,11 @@ impl Migrator {
             self.config.gitlab_group.yellow()
         );
         let group_id = self.gitlab.resolve_group_id().await?;
-        println!("  {} Group ID: {}", "✓".green(), group_id.to_string().cyan());
+        println!(
+            "  {} Group ID: {}",
+            "✓".green(),
+            group_id.to_string().cyan()
+        );
 
         // Step 2: Fetch GitHub repos
         println!(
@@ -248,14 +297,25 @@ impl Migrator {
             self.config.github_org.yellow()
         );
         let repos = self.github.list_repos().await?;
-        println!("  {} Found {} repositories", "✓".green(), repos.len().to_string().cyan());
+        println!(
+            "  {} Found {} repositories",
+            "✓".green(),
+            repos.len().to_string().cyan()
+        );
 
         if self.config.dry_run {
-            println!("\n{}", "Dry-run mode — listing repos only:".yellow().bold());
+            println!(
+                "\n{}",
+                "Dry-run mode — listing repos only:".yellow().bold()
+            );
             for r in &repos {
                 println!("  {} {}", "·".dimmed(), r.name);
             }
-            return Ok(MigrationSummary { total: repos.len(), succeeded: 0, failed: vec![] });
+            return Ok(MigrationSummary {
+                total: repos.len(),
+                succeeded: 0,
+                failed: vec![],
+            });
         }
 
         // Step 3: Mirror each repo concurrently
@@ -265,24 +325,45 @@ impl Migrator {
         }));
 
         let concurrency = self.config.concurrency;
-        println!("\n{} Starting mirror (concurrency = {})…\n", "→".cyan().bold(), concurrency);
+        println!(
+            "\n{} Starting mirror (concurrency = {})…\n",
+            "→".cyan().bold(),
+            concurrency
+        );
 
         futures::stream::iter(repos)
             .map(|repo| {
-                let config      = Arc::clone(&self.config);
-                let gitlab      = Arc::clone(&self.gitlab);
-                let git_runner  = Arc::clone(&self.git_runner);
-                let summary     = Arc::clone(&summary);
+                let config = Arc::clone(&self.config);
+                let gitlab = Arc::clone(&self.gitlab);
+                let git_runner = Arc::clone(&self.git_runner);
+                let summary = Arc::clone(&summary);
                 async move {
                     let name = repo.name.clone();
-                    match mirror_one(repo, group_id, &config, &*gitlab, &*git_runner).await {
+                    match mirror_one(
+                        repo,
+                        group_id,
+                        &config,
+                        &*gitlab,
+                        &*git_runner,
+                    )
+                    .await
+                    {
                         Ok(_) => {
-                            println!("  {} {}", "✓".green().bold(), name.green());
+                            println!(
+                                "  {} {}",
+                                "✓".green().bold(),
+                                name.green()
+                            );
                             summary.lock().await.succeeded += 1;
                         }
                         Err(e) => {
                             let msg = e.to_string();
-                            println!("  {} {}  ({})", "✗".red().bold(), name.red(), msg.dimmed());
+                            println!(
+                                "  {} {}  ({})",
+                                "✗".red().bold(),
+                                name.red(),
+                                msg.dimmed()
+                            );
                             error!(repo = %name, error = %msg, "Mirror failed");
                             summary.lock().await.failed.push((name, msg));
                         }
@@ -293,7 +374,9 @@ impl Migrator {
             .collect::<Vec<_>>()
             .await;
 
-        let summary = Arc::try_unwrap(summary).expect("no other Arc holders").into_inner();
+        let summary = Arc::try_unwrap(summary)
+            .expect("no other Arc holders")
+            .into_inner();
         Ok(summary)
     }
 }
@@ -311,7 +394,9 @@ async fn mirror_one(
     let clone_path = git_runner.bare_clone_path(&config.workdir, name);
 
     // Ensure the GitLab project exists
-    let project = gitlab.ensure_project(group_id, name, &config.visibility).await?;
+    let project = gitlab
+        .ensure_project(group_id, name, &config.visibility)
+        .await?;
     // Inject credentials into the URL returned by the API, not reconstructed from fields.
     let gl_remote = gitlab.authenticated_remote(&project.http_url_to_repo);
 
@@ -321,12 +406,16 @@ async fn mirror_one(
         git_runner.fetch_all(name, &clone_path).await?;
     } else {
         info!(repo = %name, "Cloning (mirror) from GitHub");
-        git_runner.clone_mirror(name, &repo.ssh_url, &config.workdir).await?;
+        git_runner
+            .clone_mirror(name, &repo.ssh_url, &config.workdir)
+            .await?;
     }
 
     // Push to GitLab
     info!(repo = %name, project_id = project.id, "Pushing to GitLab");
-    git_runner.push_mirror(name, &clone_path, &gl_remote).await?;
+    git_runner
+        .push_mirror(name, &clone_path, &gl_remote)
+        .await?;
 
     Ok(())
 }
