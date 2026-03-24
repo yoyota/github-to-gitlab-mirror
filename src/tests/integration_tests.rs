@@ -46,11 +46,11 @@ mod tests {
         server: &MockServer,
         repos: &[(&str, String)], // (repo_name, target_path)
     ) {
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 1, "full_path": "test-group" })))
             .mount(server).await;
 
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(server).await;
 
@@ -130,7 +130,7 @@ mod tests {
             .mount(&gh_server).await;
 
         // Group resolution still fires in dry-run
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 1, "full_path": "test-group" })))
             .mount(&gl_server).await;
 
@@ -157,7 +157,7 @@ mod tests {
         Mock::given(method("GET")).and(path("/orgs/test-org/repos"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&gh_server).await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(ResponseTemplate::new(401).set_body_string("Unauthorized"))
             .mount(&gl_server).await;
 

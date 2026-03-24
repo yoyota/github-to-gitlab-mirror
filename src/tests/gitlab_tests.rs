@@ -65,7 +65,7 @@ mod tests {
     #[tokio::test]
     async fn resolve_group_id_parses_response() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 99, "full_path": "test-group" })))
             .mount(&server).await;
 
@@ -76,7 +76,7 @@ mod tests {
     #[tokio::test]
     async fn resolve_group_id_surfaces_404() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(ResponseTemplate::new(404).set_body_string("Not Found"))
             .mount(&server).await;
 
@@ -88,7 +88,7 @@ mod tests {
     #[tokio::test]
     async fn resolve_group_id_surfaces_401() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(ResponseTemplate::new(401))
             .mount(&server).await;
 
@@ -100,7 +100,7 @@ mod tests {
     #[tokio::test]
     async fn find_project_returns_none_for_empty_list() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&server).await;
 
@@ -110,7 +110,7 @@ mod tests {
     #[tokio::test]
     async fn find_project_returns_exact_match_only() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
                 { "id": 1, "path": "my-repo",      "ssh_url_to_repo": "git@g/my-repo.git",      "http_url_to_repo": "https://g/my-repo.git" },
                 { "id": 2, "path": "my-repo-fork", "ssh_url_to_repo": "git@g/my-repo-fork.git", "http_url_to_repo": "https://g/my-repo-fork.git" }
@@ -123,7 +123,7 @@ mod tests {
     #[tokio::test]
     async fn find_project_returns_none_when_no_exact_match() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
                 { "id": 2, "path": "my-repo-fork", "ssh_url_to_repo": "git@g/my-repo-fork.git", "http_url_to_repo": "https://g/my-repo-fork.git" }
             ]))).mount(&server).await;
@@ -136,7 +136,7 @@ mod tests {
     #[tokio::test]
     async fn ensure_project_returns_existing_without_post() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
                 { "id": 7, "path": "existing-repo", "ssh_url_to_repo": "git@g/existing-repo.git", "http_url_to_repo": "https://g/existing-repo.git" }
             ]))).mount(&server).await;
@@ -152,7 +152,7 @@ mod tests {
     #[tokio::test]
     async fn ensure_project_posts_when_project_missing() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&server).await;
         Mock::given(method("POST")).and(path("/api/v4/projects"))
@@ -169,7 +169,7 @@ mod tests {
     #[tokio::test]
     async fn ensure_project_propagates_post_error() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&server).await;
         Mock::given(method("POST")).and(path("/api/v4/projects"))
@@ -185,7 +185,7 @@ mod tests {
     #[tokio::test]
     async fn requests_send_private_token_header() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path_regex(r"/api/v4/groups/.*"))
+        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .and(header("PRIVATE-TOKEN", "test-token"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 1, "full_path": "g" })))
             .expect(1).mount(&server).await;
