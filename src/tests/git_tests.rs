@@ -170,24 +170,24 @@ mod tests {
 
         // Clone source into a working tree, commit a file, then push back.
         // This gives the bare source repo at least one ref so push --mirror works.
-        std::process::Command::new("git")
+        assert!(std::process::Command::new("git")
             .args(["clone", source.to_str().unwrap(), scratch.to_str().unwrap()])
-            .output().unwrap();
+            .status().unwrap().success());
         std::fs::write(scratch.join("README.md"), "hello").unwrap();
         for (k, v) in [("user.email", "test@test.com"), ("user.name", "Test")] {
-            std::process::Command::new("git")
+            assert!(std::process::Command::new("git")
                 .args(["-C", scratch.to_str().unwrap(), "config", k, v])
-                .output().unwrap();
+                .status().unwrap().success());
         }
-        std::process::Command::new("git")
+        assert!(std::process::Command::new("git")
             .args(["-C", scratch.to_str().unwrap(), "add", "."])
-            .output().unwrap();
-        std::process::Command::new("git")
+            .status().unwrap().success());
+        assert!(std::process::Command::new("git")
             .args(["-C", scratch.to_str().unwrap(), "commit", "-m", "init"])
-            .output().unwrap();
-        std::process::Command::new("git")
-            .args(["-C", scratch.to_str().unwrap(), "push", "origin"])
-            .output().unwrap();
+            .status().unwrap().success());
+        assert!(std::process::Command::new("git")
+            .args(["-C", scratch.to_str().unwrap(), "push", "origin", "HEAD:refs/heads/main"])
+            .status().unwrap().success());
 
         // Now the actual test: mirror-clone → mirror-push → cleanup.
         let clone_path = git::clone_mirror(
