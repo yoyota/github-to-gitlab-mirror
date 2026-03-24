@@ -135,13 +135,19 @@ impl GitHubClient {
     }
 
     pub async fn list_repos_via_api(&self) -> Result<Vec<GitHubRepo>> {
+        self.list_repos_via_api_paged(100).await
+    }
+
+    /// Inner implementation with a configurable page size — used directly by
+    /// tests so they don't need to synthesise 100-item pages.
+    pub async fn list_repos_via_api_paged(&self, per_page: usize) -> Result<Vec<GitHubRepo>> {
         let mut all_repos: Vec<GitHubRepo> = Vec::new();
         let mut page = 1u32;
 
         loop {
             let url = format!(
-                "{}/orgs/{}/repos?per_page=100&page={}",
-                self.base_url, self.org, page
+                "{}/orgs/{}/repos?per_page={}&page={}",
+                self.base_url, self.org, per_page, page
             );
             debug!("Fetching GitHub page {}", page);
 
@@ -160,7 +166,8 @@ impl GitHubClient {
             let count = batch.len();
             all_repos.extend(batch);
 
-            if count < 100 {
+            // A batch smaller than per_page means we've reached the last page.
+            if count < per_page {
                 break;
             }
             page += 1;

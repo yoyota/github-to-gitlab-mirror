@@ -48,6 +48,7 @@ mod tests {
     #[tokio::test]
     async fn walks_multiple_pages() {
         let server = MockServer::start().await;
+        // Use per_page=3 so we don't need to synthesise 100-item pages.
         Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
                 repo_json("r1"), repo_json("r2"), repo_json("r3")
@@ -56,7 +57,8 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([repo_json("r4")])))
             .mount(&server).await;
 
-        let repos = client_for(&server, "test-org").await.list_repos_via_api().await.unwrap();
+        let repos = client_for(&server, "test-org").await
+            .list_repos_via_api_paged(3).await.unwrap();
         assert_eq!(repos.len(), 4);
         let names: Vec<_> = repos.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["r1", "r2", "r3", "r4"]);
