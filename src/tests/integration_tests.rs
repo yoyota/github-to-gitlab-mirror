@@ -25,7 +25,61 @@ mod tests {
         repo
     }
 
-    fn make_config(github_base: &str, gitlab_base: &str, workdir: &str, org: &str) -> Config {
+    fn make_source_repo(
+        dir: &std::path::Path,
+        name: &str,
+    ) -> std::path::PathBuf {
+        let repo = dir.join(format!("{}.git", name));
+        std::process::Command::new("git")
+            .args(["init", "--bare", repo.to_str().unwrap()])
+            .output()
+            .expect("git init --bare failed");
+
+        let scratch = dir.join(format!("{}-scratch", name));
+        assert!(std::process::Command::new("git")
+            .args(["clone", repo.to_str().unwrap(), scratch.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success());
+        std::fs::write(scratch.join("README.md"), "hello").unwrap();
+        for (k, v) in [("user.email", "test@test.com"), ("user.name", "Test")] {
+            assert!(std::process::Command::new("git")
+                .args(["-C", scratch.to_str().unwrap(), "config", k, v])
+                .status()
+                .unwrap()
+                .success());
+        }
+        assert!(std::process::Command::new("git")
+            .args(["-C", scratch.to_str().unwrap(), "add", "."])
+            .status()
+            .unwrap()
+            .success());
+        assert!(std::process::Command::new("git")
+            .args(["-C", scratch.to_str().unwrap(), "commit", "-m", "init"])
+            .status()
+            .unwrap()
+            .success());
+        assert!(std::process::Command::new("git")
+            .args([
+                "-C",
+                scratch.to_str().unwrap(),
+                "push",
+                "origin",
+                "HEAD:refs/heads/main"
+            ])
+            .status()
+            .unwrap()
+            .success());
+
+        repo
+    }
+
+    fn make_config(
+        github_base: &str,
+        gitlab_base: &str,
+        workdir: &str,
+        org: &str,
+    ) -> Config {
         Config {
             github_org: org.to_string(),
             gitlab_group: "test-group".into(),
@@ -46,20 +100,35 @@ mod tests {
         server: &MockServer,
         repos: &[(&str, String)], // (repo_name, target_path)
     ) {
-        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 1, "full_path": "test-group" })))
-            .mount(server).await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/api/v4/groups/[^/]+$"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!({ "id": 1, "full_path": "test-group" }),
+                ),
+            )
+            .mount(server)
+            .await;
 
-        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/\d+/projects"))
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/api/v4/groups/\d+/projects"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-            .mount(server).await;
+            .mount(server)
+            .await;
 
-        let repos: Vec<(String, String)> = repos.iter().map(|(n, p)| (n.to_string(), p.clone())).collect();
-        Mock::given(method("POST")).and(path("/api/v4/projects"))
+        let repos: Vec<(String, String)> = repos
+            .iter()
+            .map(|(n, p)| (n.to_string(), p.clone()))
+            .collect();
+        Mock::given(method("POST"))
+            .and(path("/api/v4/projects"))
             .respond_with(move |req: &wiremock::Request| {
-                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
-                let name = body["name"].as_str().unwrap_or("unknown").to_string();
-                let target = repos.iter()
+                let body: serde_json::Value =
+                    serde_json::from_slice(&req.body).unwrap_or_default();
+                let name =
+                    body["name"].as_str().unwrap_or("unknown").to_string();
+                let target = repos
+                    .iter()
                     .find(|(n, _)| n == &name)
                     .map(|(_, p)| p.clone())
                     .unwrap_or_default();
@@ -69,22 +138,23 @@ mod tests {
                     "http_url_to_repo": target,
                 }))
             })
-            .mount(server).await;
+            .mount(server)
+            .await;
     }
 
     // ── Full happy-path ───────────────────────────────────────────────────────
 
     #[tokio::test]
     async fn full_flow_mirrors_two_repos() {
-        let tmp      = TempDir::new().unwrap();
-        let src_dir  = tmp.path().join("src");
-        let tgt_dir  = tmp.path().join("tgt");
-        let workdir  = tmp.path().join("work");
+        let tmp = TempDir::new().unwrap();
+        let src_dir = tmp.path().join("src");
+        let tgt_dir = tmp.path().join("tgt");
+        let workdir = tmp.path().join("work");
         std::fs::create_dir_all(&src_dir).unwrap();
         std::fs::create_dir_all(&tgt_dir).unwrap();
 
-        let src_a = make_bare_repo(&src_dir, "svc-a");
-        let src_b = make_bare_repo(&src_dir, "svc-b");
+        let src_a = make_source_repo(&src_dir, "svc-a");
+        let src_b = make_source_repo(&src_dir, "svc-b");
         let tgt_a = make_bare_repo(&tgt_dir, "svc-a");
         let tgt_b = make_bare_repo(&tgt_dir, "svc-b");
 
@@ -96,21 +166,37 @@ mod tests {
                 { "name": "svc-a", "ssh_url": src_a.to_str().unwrap(), "clone_url": src_a.to_str().unwrap(), "archived": false, "private": false, "default_branch": "main" },
                 { "name": "svc-b", "ssh_url": src_b.to_str().unwrap(), "clone_url": src_b.to_str().unwrap(), "archived": false, "private": false, "default_branch": "main" }
             ]))).mount(&gh_server).await;
-        Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "2"))
+        Mock::given(method("GET"))
+            .and(path("/orgs/test-org/repos"))
+            .and(query_param("page", "2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-            .mount(&gh_server).await;
+            .mount(&gh_server)
+            .await;
 
-        mount_gitlab_endpoints(&gl_server, &[
-            ("svc-a", tgt_a.to_str().unwrap().to_string()),
-            ("svc-b", tgt_b.to_str().unwrap().to_string()),
-        ]).await;
+        mount_gitlab_endpoints(
+            &gl_server,
+            &[
+                ("svc-a", tgt_a.to_str().unwrap().to_string()),
+                ("svc-b", tgt_b.to_str().unwrap().to_string()),
+            ],
+        )
+        .await;
 
-        let config = make_config(&gh_server.uri(), &gl_server.uri(), workdir.to_str().unwrap(), "test-org");
+        let config = make_config(
+            &gh_server.uri(),
+            &gl_server.uri(),
+            workdir.to_str().unwrap(),
+            "test-org",
+        );
         let summary = Migrator::new(config).unwrap().run().await.unwrap();
 
         assert_eq!(summary.total, 2);
         assert_eq!(summary.succeeded, 2);
-        assert!(summary.failed.is_empty(), "unexpected failures: {:?}", summary.failed);
+        assert!(
+            summary.failed.is_empty(),
+            "unexpected failures: {:?}",
+            summary.failed
+        );
     }
 
     // ── Dry run ───────────────────────────────────────────────────────────────
@@ -125,20 +211,37 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
                 { "name": "repo-1", "ssh_url": "git@github.com:org/repo-1.git", "clone_url": "https://github.com/org/repo-1.git", "archived": false, "private": false, "default_branch": "main" }
             ]))).mount(&gh_server).await;
-        Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "2"))
+        Mock::given(method("GET"))
+            .and(path("/orgs/test-org/repos"))
+            .and(query_param("page", "2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-            .mount(&gh_server).await;
+            .mount(&gh_server)
+            .await;
 
         // Group resolution still fires in dry-run
-        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "id": 1, "full_path": "test-group" })))
-            .mount(&gl_server).await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/api/v4/groups/[^/]+$"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(
+                    json!({ "id": 1, "full_path": "test-group" }),
+                ),
+            )
+            .mount(&gl_server)
+            .await;
 
         // POST must never fire
-        Mock::given(method("POST")).respond_with(ResponseTemplate::new(500))
-            .expect(0).mount(&gl_server).await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&gl_server)
+            .await;
 
-        let mut config = make_config(&gh_server.uri(), &gl_server.uri(), tmp.path().to_str().unwrap(), "test-org");
+        let mut config = make_config(
+            &gh_server.uri(),
+            &gl_server.uri(),
+            tmp.path().to_str().unwrap(),
+            "test-org",
+        );
         config.dry_run = true;
 
         let summary = Migrator::new(config).unwrap().run().await.unwrap();
@@ -154,14 +257,25 @@ mod tests {
         let gh_server = MockServer::start().await;
         let gl_server = MockServer::start().await;
 
-        Mock::given(method("GET")).and(path("/orgs/test-org/repos"))
+        Mock::given(method("GET"))
+            .and(path("/orgs/test-org/repos"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-            .mount(&gh_server).await;
-        Mock::given(method("GET")).and(path_regex(r"^/api/v4/groups/[^/]+$"))
-            .respond_with(ResponseTemplate::new(401).set_body_string("Unauthorized"))
-            .mount(&gl_server).await;
+            .mount(&gh_server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/api/v4/groups/[^/]+$"))
+            .respond_with(
+                ResponseTemplate::new(401).set_body_string("Unauthorized"),
+            )
+            .mount(&gl_server)
+            .await;
 
-        let config = make_config(&gh_server.uri(), &gl_server.uri(), tmp.path().to_str().unwrap(), "test-org");
+        let config = make_config(
+            &gh_server.uri(),
+            &gl_server.uri(),
+            tmp.path().to_str().unwrap(),
+            "test-org",
+        );
         assert!(Migrator::new(config).unwrap().run().await.is_err());
     }
 
@@ -169,13 +283,13 @@ mod tests {
 
     #[tokio::test]
     async fn bad_clone_url_fails_that_repo_only() {
-        let tmp     = TempDir::new().unwrap();
+        let tmp = TempDir::new().unwrap();
         let src_dir = tmp.path().join("src");
         let tgt_dir = tmp.path().join("tgt");
         std::fs::create_dir_all(&src_dir).unwrap();
         std::fs::create_dir_all(&tgt_dir).unwrap();
 
-        let good_src = make_bare_repo(&src_dir, "good-repo");
+        let good_src = make_source_repo(&src_dir, "good-repo");
         let good_tgt = make_bare_repo(&tgt_dir, "good-repo");
 
         let gh_server = MockServer::start().await;
@@ -186,18 +300,26 @@ mod tests {
                 { "name": "good-repo", "ssh_url": good_src.to_str().unwrap(), "clone_url": good_src.to_str().unwrap(), "archived": false, "private": false, "default_branch": "main" },
                 { "name": "bad-repo",  "ssh_url": "https://invalid.example/bad.git", "clone_url": "https://invalid.example/bad.git", "archived": false, "private": false, "default_branch": "main" }
             ]))).mount(&gh_server).await;
-        Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "2"))
+        Mock::given(method("GET"))
+            .and(path("/orgs/test-org/repos"))
+            .and(query_param("page", "2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-            .mount(&gh_server).await;
+            .mount(&gh_server)
+            .await;
 
         let good_tgt_url = good_tgt.to_str().unwrap().to_string();
-        mount_gitlab_endpoints(&gl_server, &[
-            ("good-repo", good_tgt_url.clone()),
-            ("bad-repo",  "/tmp/irrelevant.git".to_string()),
-        ]).await;
+        mount_gitlab_endpoints(
+            &gl_server,
+            &[
+                ("good-repo", good_tgt_url.clone()),
+                ("bad-repo", "/tmp/irrelevant.git".to_string()),
+            ],
+        )
+        .await;
 
         let config = make_config(
-            &gh_server.uri(), &gl_server.uri(),
+            &gh_server.uri(),
+            &gl_server.uri(),
             tmp.path().join("work").to_str().unwrap(),
             "test-org",
         );
