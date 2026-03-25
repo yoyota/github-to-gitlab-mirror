@@ -100,6 +100,16 @@ mod tests {
         server: &MockServer,
         repos: &[(&str, String)], // (repo_name, target_path)
     ) {
+        // The gitlab crate calls GET /api/v4/user during client construction
+        // to validate the token. Mount it here so build_async() succeeds.
+        Mock::given(method("GET"))
+            .and(path("/api/v4/user"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({ "id": 1, "username": "test-user" }),
+            ))
+            .mount(server)
+            .await;
+
         Mock::given(method("GET"))
             .and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(
@@ -123,10 +133,20 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/api/v4/projects"))
             .respond_with(move |req: &wiremock::Request| {
-                let body: serde_json::Value =
-                    serde_json::from_slice(&req.body).unwrap_or_default();
-                let name =
-                    body["name"].as_str().unwrap_or("unknown").to_string();
+                // The gitlab crate sends form-encoded bodies for POST.
+                // Parse "name=<value>&..." to extract the project name.
+                let body_str = String::from_utf8_lossy(&req.body);
+                let name = body_str
+                    .split('&')
+                    .find_map(|pair| {
+                        let (k, v) = pair.split_once('=')?;
+                        if k == "name" {
+                            Some(v.replace('+', " "))
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| "unknown".to_string());
                 let target = repos
                     .iter()
                     .find(|(n, _)| n == &name)
@@ -163,8 +183,8 @@ mod tests {
 
         Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                { "name": "svc-a", "ssh_url": src_a.to_str().unwrap(), "clone_url": src_a.to_str().unwrap(), "archived": false, "private": false, "default_branch": "main" },
-                { "name": "svc-b", "ssh_url": src_b.to_str().unwrap(), "clone_url": src_b.to_str().unwrap(), "archived": false, "private": false, "default_branch": "main" }
+                { "id": 1, "name": "svc-a", "url": "https://api.github.com/repos/test-org/svc-a", "ssh_url": src_a.to_str().unwrap(), "clone_url": "https://github.com/test-org/svc-a.git", "archived": false, "private": false, "default_branch": "main" },
+                { "id": 2, "name": "svc-b", "url": "https://api.github.com/repos/test-org/svc-b", "ssh_url": src_b.to_str().unwrap(), "clone_url": "https://github.com/test-org/svc-b.git", "archived": false, "private": false, "default_branch": "main" }
             ]))).mount(&gh_server).await;
         Mock::given(method("GET"))
             .and(path("/orgs/test-org/repos"))
@@ -188,7 +208,7 @@ mod tests {
             workdir.to_str().unwrap(),
             "test-org",
         );
-        let summary = Migrator::new(config).unwrap().run().await.unwrap();
+        let summary = Migrator::new(config).await.unwrap().run().await.unwrap();
 
         assert_eq!(summary.total, 2);
         assert_eq!(summary.succeeded, 2);
@@ -209,13 +229,22 @@ mod tests {
 
         Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                { "name": "repo-1", "ssh_url": "git@github.com:org/repo-1.git", "clone_url": "https://github.com/org/repo-1.git", "archived": false, "private": false, "default_branch": "main" }
+                { "id": 1, "name": "repo-1", "url": "https://api.github.com/repos/org/repo-1", "ssh_url": "git@github.com:org/repo-1.git", "clone_url": "https://github.com/org/repo-1.git", "archived": false, "private": false, "default_branch": "main" }
             ]))).mount(&gh_server).await;
         Mock::given(method("GET"))
             .and(path("/orgs/test-org/repos"))
             .and(query_param("page", "2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&gh_server)
+            .await;
+
+        // gitlab crate validates token via GET /api/v4/user during build_async()
+        Mock::given(method("GET"))
+            .and(path("/api/v4/user"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({ "id": 1, "username": "test-user" }),
+            ))
+            .mount(&gl_server)
             .await;
 
         // Group resolution still fires in dry-run
@@ -244,7 +273,7 @@ mod tests {
         );
         config.dry_run = true;
 
-        let summary = Migrator::new(config).unwrap().run().await.unwrap();
+        let summary = Migrator::new(config).await.unwrap().run().await.unwrap();
         assert_eq!(summary.total, 1);
         assert_eq!(summary.succeeded, 0);
     }
@@ -263,6 +292,13 @@ mod tests {
             .mount(&gh_server)
             .await;
         Mock::given(method("GET"))
+            .and(path("/api/v4/user"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(
+                json!({ "id": 1, "username": "test-user" }),
+            ))
+            .mount(&gl_server)
+            .await;
+        Mock::given(method("GET"))
             .and(path_regex(r"^/api/v4/groups/[^/]+$"))
             .respond_with(
                 ResponseTemplate::new(401).set_body_string("Unauthorized"),
@@ -276,7 +312,7 @@ mod tests {
             tmp.path().to_str().unwrap(),
             "test-org",
         );
-        assert!(Migrator::new(config).unwrap().run().await.is_err());
+        assert!(Migrator::new(config).await.unwrap().run().await.is_err());
     }
 
     // ── One bad repo doesn't stop the rest ────────────────────────────────────
@@ -297,8 +333,8 @@ mod tests {
 
         Mock::given(method("GET")).and(path("/orgs/test-org/repos")).and(query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                { "name": "good-repo", "ssh_url": good_src.to_str().unwrap(), "clone_url": good_src.to_str().unwrap(), "archived": false, "private": false, "default_branch": "main" },
-                { "name": "bad-repo",  "ssh_url": "https://invalid.example/bad.git", "clone_url": "https://invalid.example/bad.git", "archived": false, "private": false, "default_branch": "main" }
+                { "id": 1, "name": "good-repo", "url": "https://api.github.com/repos/test-org/good-repo", "ssh_url": good_src.to_str().unwrap(), "clone_url": "https://github.com/test-org/good-repo.git", "archived": false, "private": false, "default_branch": "main" },
+                { "id": 2, "name": "bad-repo",  "url": "https://api.github.com/repos/test-org/bad-repo",  "ssh_url": "https://invalid.example/bad.git", "clone_url": "https://invalid.example/bad.git", "archived": false, "private": false, "default_branch": "main" }
             ]))).mount(&gh_server).await;
         Mock::given(method("GET"))
             .and(path("/orgs/test-org/repos"))
@@ -323,7 +359,7 @@ mod tests {
             tmp.path().join("work").to_str().unwrap(),
             "test-org",
         );
-        let summary = Migrator::new(config).unwrap().run().await.unwrap();
+        let summary = Migrator::new(config).await.unwrap().run().await.unwrap();
 
         assert_eq!(summary.total, 2);
         assert_eq!(summary.failed.len(), 1);
