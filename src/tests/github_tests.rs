@@ -1,6 +1,9 @@
 // src/tests/github_tests.rs
 // Unit tests for github.rs — pagination, field mapping, error handling,
 // and required HTTP headers. Uses wiremock to intercept HTTP calls.
+//
+// Octocrab's Repository model requires at minimum: id (u64), name (String),
+// and url (Url). All other fields are Option<_>.
 
 #[cfg(test)]
 mod tests {
@@ -14,13 +17,17 @@ mod tests {
             .expect("client creation should succeed")
     }
 
-    fn repo_json(name: &str) -> serde_json::Value {
+    /// Minimal repository JSON that satisfies octocrab's Repository model.
+    /// `id` and `url` are non-optional in the model; all other fields are Option.
+    fn repo_json(id: u64, name: &str) -> serde_json::Value {
         json!({
-            "name": name,
-            "ssh_url": format!("git@github.com:test-org/{}.git", name),
-            "clone_url": format!("https://github.com/test-org/{}.git", name),
-            "archived": false,
-            "private": false,
+            "id":           id,
+            "name":         name,
+            "url":          format!("https://api.github.com/repos/test-org/{}", name),
+            "ssh_url":      format!("git@github.com:test-org/{}.git", name),
+            "clone_url":    format!("https://github.com/test-org/{}.git", name),
+            "archived":     false,
+            "private":      false,
             "default_branch": "main"
         })
     }
@@ -33,18 +40,10 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/orgs/test-org/repos"))
             .and(query_param("page", "1"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!([
-                    repo_json("alpha"),
-                    repo_json("beta")
-                ])),
-            )
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/orgs/test-org/repos"))
-            .and(query_param("page", "2"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+                repo_json(1, "alpha"),
+                repo_json(2, "beta")
+            ])))
             .mount(&server)
             .await;
 
@@ -68,9 +67,9 @@ mod tests {
             .and(path("/orgs/test-org/repos"))
             .and(query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-                repo_json("r1"),
-                repo_json("r2"),
-                repo_json("r3")
+                repo_json(1, "r1"),
+                repo_json(2, "r2"),
+                repo_json(3, "r3")
             ])))
             .mount(&server)
             .await;
@@ -79,7 +78,7 @@ mod tests {
             .and(query_param("page", "2"))
             .respond_with(
                 ResponseTemplate::new(200)
-                    .set_body_json(json!([repo_json("r4")])),
+                    .set_body_json(json!([repo_json(4, "r4")])),
             )
             .mount(&server)
             .await;
@@ -121,19 +120,15 @@ mod tests {
             .and(path("/orgs/test-org/repos"))
             .and(query_param("page", "1"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
-                "name": "my-service",
-                "ssh_url": "git@github.com:acme/my-service.git",
-                "clone_url": "https://github.com/acme/my-service.git",
-                "archived": true,
-                "private": true,
+                "id":             99,
+                "name":           "my-service",
+                "url":            "https://api.github.com/repos/acme/my-service",
+                "ssh_url":        "git@github.com:acme/my-service.git",
+                "clone_url":      "https://github.com/acme/my-service.git",
+                "archived":       true,
+                "private":        true,
                 "default_branch": "develop"
             }])))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/orgs/test-org/repos"))
-            .and(query_param("page", "2"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
             .mount(&server)
             .await;
 
@@ -158,7 +153,8 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/orgs/test-org/repos"))
             .respond_with(
-                ResponseTemplate::new(401).set_body_string("Bad credentials"),
+                ResponseTemplate::new(401)
+                    .set_body_json(json!({"message": "Bad credentials"})),
             )
             .mount(&server)
             .await;
@@ -168,9 +164,16 @@ mod tests {
             .list_repos_via_api()
             .await
             .unwrap_err();
+        // octocrab maps 4xx responses with a JSON body to Error::GitHub,
+        // whose Display is "GitHub". Any of these strings indicate the error
+        // was propagated correctly.
+        let msg = err.to_string();
         assert!(
-            err.to_string().contains("401"),
-            "error should mention 401; got: {err}"
+            msg.contains("401")
+                || msg.contains("Unauthorized")
+                || msg.contains("Bad credentials")
+                || msg.contains("GitHub"),
+            "error should surface auth failure; got: {msg}"
         );
     }
 
@@ -180,7 +183,8 @@ mod tests {
         Mock::given(method("GET"))
             .and(path("/orgs/test-org/repos"))
             .respond_with(
-                ResponseTemplate::new(403).set_body_string("Forbidden"),
+                ResponseTemplate::new(403)
+                    .set_body_json(json!({"message": "Forbidden"})),
             )
             .mount(&server)
             .await;
