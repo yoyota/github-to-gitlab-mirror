@@ -10,32 +10,63 @@ mod tests {
     use wiremock::matchers::{header, method, path, path_regex};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    /// The gitlab crate calls GET /api/v4/user during build_async() to
+    /// validate the token. Call this before any new_with_base() invocation.
+    async fn mock_auth(server: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path("/api/v4/user"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "id": 1, "username": "test-user" })),
+            )
+            .mount(server)
+            .await;
+    }
+
     async fn client_for(server: &MockServer) -> GitLabClient {
+        mock_auth(server).await;
         GitLabClient::new_with_base(
             "gitlab.example.com",
             "test-group",
             "test-token",
             &server.uri(),
         )
+        .await
         .unwrap()
     }
 
     // ── authenticated_remote ──────────────────────────────────────────────────
 
-    #[test]
-    fn authenticated_remote_injects_token_into_https_url() {
-        let c = GitLabClient::new("gitlab.com", "my-group", "glpat-abc123")
-            .unwrap();
+    #[tokio::test]
+    async fn authenticated_remote_injects_token_into_https_url() {
+        let server = MockServer::start().await;
+        mock_auth(&server).await;
+        let c = GitLabClient::new_with_base(
+            "gitlab.com",
+            "my-group",
+            "glpat-abc123",
+            &server.uri(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             c.authenticated_remote("https://gitlab.com/my-group/my-repo.git"),
             "https://oauth2:glpat-abc123@gitlab.com/my-group/my-repo.git"
         );
     }
 
-    #[test]
-    fn authenticated_remote_self_hosted_https() {
-        let c = GitLabClient::new("git.example.internal", "devops", "secret")
-            .unwrap();
+    #[tokio::test]
+    async fn authenticated_remote_self_hosted_https() {
+        let server = MockServer::start().await;
+        mock_auth(&server).await;
+        let c = GitLabClient::new_with_base(
+            "git.example.internal",
+            "devops",
+            "secret",
+            &server.uri(),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             c.authenticated_remote(
                 "https://git.example.internal/devops/infra.git"
@@ -44,24 +75,37 @@ mod tests {
         );
     }
 
-    #[test]
-    fn authenticated_remote_local_path_returned_as_is() {
-        let c = GitLabClient::new("gitlab.com", "org", "tok").unwrap();
+    #[tokio::test]
+    async fn authenticated_remote_local_path_returned_as_is() {
+        let server = MockServer::start().await;
+        mock_auth(&server).await;
+        let c = GitLabClient::new_with_base("gitlab.com", "org", "tok", &server.uri())
+            .await
+            .unwrap();
         let local = "/tmp/repos/target.git";
         assert_eq!(c.authenticated_remote(local), local);
     }
 
-    #[test]
-    fn authenticated_remote_contains_oauth2_prefix() {
-        let c = GitLabClient::new("gitlab.com", "org", "mytoken").unwrap();
+    #[tokio::test]
+    async fn authenticated_remote_contains_oauth2_prefix() {
+        let server = MockServer::start().await;
+        mock_auth(&server).await;
+        let c =
+            GitLabClient::new_with_base("gitlab.com", "org", "mytoken", &server.uri())
+                .await
+                .unwrap();
         let url = c.authenticated_remote("https://gitlab.com/org/repo.git");
         assert!(url.contains("oauth2:mytoken@"));
     }
 
-    #[test]
-    fn authenticated_remote_embeds_token_verbatim() {
+    #[tokio::test]
+    async fn authenticated_remote_embeds_token_verbatim() {
+        let server = MockServer::start().await;
+        mock_auth(&server).await;
         let token = "glpat-ABC123_xyz-456";
-        let c = GitLabClient::new("gitlab.com", "org", token).unwrap();
+        let c = GitLabClient::new_with_base("gitlab.com", "org", token, &server.uri())
+            .await
+            .unwrap();
         assert!(c
             .authenticated_remote("https://gitlab.com/org/repo.git")
             .contains(token));

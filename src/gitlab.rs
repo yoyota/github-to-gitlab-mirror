@@ -1,19 +1,22 @@
 // src/gitlab.rs
 // GitLab API client — resolves group IDs, ensures projects exist,
 // and returns authenticated push URLs.
+//
+// Uses the `gitlab` crate (maintained by Kitware) for type-safe,
+// endpoint-based access to the GitLab REST API v4.
 
 use crate::error::{MigrationError, Result};
-use reqwest::Client;
-use serde::{Deserialize, Serialize};
+use gitlab::api::{self as _, AsyncQuery};
+use gitlab::api::common::VisibilityLevel;
+use gitlab::GitlabBuilder;
+use serde::Deserialize;
 use tracing::debug;
 
 pub struct GitLabClient {
-    client: Client,
+    client: gitlab::AsyncGitlab,
     token: String,
     pub host: String,
     pub group: String,
-    /// Full base URL, overridable for tests (default: https://<host>)
-    base_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -32,81 +35,59 @@ pub struct GitLabProject {
     pub http_url_to_repo: String,
 }
 
-#[derive(Debug, Serialize)]
-struct CreateProjectPayload {
-    name: String,
-    path: String,
-    namespace_id: u64,
-    visibility: String,
-    initialize_with_readme: bool,
-}
-
 impl GitLabClient {
-    pub fn new(host: &str, group: &str, token: &str) -> Result<Self> {
-        let base_url = format!("https://{}", host);
-        Self::new_with_base(host, group, token, &base_url)
+    pub async fn new(host: &str, group: &str, token: &str) -> Result<Self> {
+        Self::new_with_base(host, group, token, &format!("https://{}", host)).await
     }
 
-    pub fn new_with_base(
+    pub async fn new_with_base(
         host: &str,
         group: &str,
         token: &str,
         base_url: &str,
     ) -> Result<Self> {
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(
-            "PRIVATE-TOKEN",
-            token.parse().map_err(|_| {
-                MigrationError::Config("Invalid GitLab token format".into())
-            })?,
-        );
+        // Extract the bare host[:port] from the base URL for the gitlab builder.
+        let is_http = base_url.starts_with("http://");
+        let builder_host = base_url
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_end_matches('/');
 
-        let client = Client::builder()
-            .default_headers(headers)
-            .user_agent("github-to-gitlab-mirror/1.0")
-            .build()
-            .map_err(MigrationError::Http)?;
+        let mut builder = GitlabBuilder::new(builder_host, token);
+        if is_http {
+            builder.insecure();
+        }
+
+        let client = builder
+            .build_async()
+            .await
+            .map_err(|e| MigrationError::Config(e.to_string()))?;
 
         Ok(Self {
             client,
             token: token.to_string(),
             host: host.to_string(),
             group: group.to_string(),
-            base_url: base_url.trim_end_matches('/').to_string(),
         })
-    }
-
-    fn api_url(&self, path: &str) -> String {
-        format!("{}/api/v4/{}", self.base_url, path)
     }
 
     /// Resolves the numeric group ID required for project creation.
     pub async fn resolve_group_id(&self) -> Result<u64> {
-        let encoded = urlencoding::encode(&self.group);
-        let url = self.api_url(&format!("groups/{}", encoded));
         debug!("Resolving GitLab group: {}", self.group);
 
-        let resp = self
-            .client
-            .get(&url)
-            .send()
+        let endpoint = gitlab::api::groups::Group::builder()
+            .group(self.group.as_str())
+            .build()
+            .map_err(|e| MigrationError::Config(e.to_string()))?;
+
+        let group: GitLabGroup = endpoint
+            .query_async(&self.client)
             .await
-            .map_err(MigrationError::Http)?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(MigrationError::GitLabApi {
+            .map_err(|e| MigrationError::GitLabApi {
                 repo: self.group.clone(),
-                message: format!(
-                    "Could not resolve group '{}'. HTTP {}: {}",
-                    self.group, status, body
-                ),
-            });
-        }
+                message: format!("Could not resolve group '{}': {}", self.group, e),
+            })?;
 
-        let group: GitLabGroup =
-            resp.json().await.map_err(MigrationError::Http)?;
         Ok(group.id)
     }
 
@@ -116,19 +97,19 @@ impl GitLabClient {
         group_id: u64,
         repo_name: &str,
     ) -> Result<Option<GitLabProject>> {
-        let url = self.api_url(&format!(
-            "groups/{}/projects?search={}&per_page=10",
-            group_id, repo_name
-        ));
+        let endpoint = gitlab::api::groups::projects::GroupProjects::builder()
+            .group(group_id)
+            .search(repo_name)
+            .build()
+            .map_err(|e| MigrationError::Config(e.to_string()))?;
 
-        let resp = self
-            .client
-            .get(&url)
-            .send()
+        let projects: Vec<GitLabProject> = endpoint
+            .query_async(&self.client)
             .await
-            .map_err(MigrationError::Http)?;
-        let projects: Vec<GitLabProject> =
-            resp.json().await.map_err(MigrationError::Http)?;
+            .map_err(|e| MigrationError::GitLabApi {
+                repo: repo_name.to_string(),
+                message: e.to_string(),
+            })?;
 
         // Search returns fuzzy matches — only return an exact path match.
         Ok(projects.into_iter().find(|p| p.path == repo_name))
@@ -147,45 +128,37 @@ impl GitLabClient {
         }
 
         debug!("Creating GitLab project '{}'", repo_name);
-        let payload = CreateProjectPayload {
-            name: repo_name.to_string(),
-            path: repo_name.to_string(),
-            namespace_id: group_id,
-            visibility: visibility.to_string(),
-            initialize_with_readme: false,
+
+        let vis = match visibility {
+            "public" => VisibilityLevel::Public,
+            "internal" => VisibilityLevel::Internal,
+            _ => VisibilityLevel::Private,
         };
 
-        let url = self.api_url("projects");
-        let resp = self
-            .client
-            .post(&url)
-            .json(&payload)
-            .send()
+        let endpoint = gitlab::api::projects::CreateProject::builder()
+            .name(repo_name)
+            .path(repo_name)
+            .namespace_id(group_id)
+            .visibility(vis)
+            .initialize_with_readme(false)
+            .build()
+            .map_err(|e| MigrationError::Config(e.to_string()))?;
+
+        let project: GitLabProject = endpoint
+            .query_async(&self.client)
             .await
-            .map_err(MigrationError::Http)?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(MigrationError::GitLabApi {
+            .map_err(|e| MigrationError::GitLabApi {
                 repo: repo_name.to_string(),
-                message: format!(
-                    "Failed to create project. HTTP {}: {}",
-                    status, body
-                ),
-            });
-        }
+                message: format!("Failed to create project: {}", e),
+            })?;
 
-        let project: GitLabProject =
-            resp.json().await.map_err(MigrationError::Http)?;
         Ok(project)
     }
 
     /// Injects the token into the project's http_url_to_repo so `git push`
     /// never prompts for credentials. Local file paths are returned unchanged.
     pub fn authenticated_remote(&self, http_url: &str) -> String {
-        if !http_url.starts_with("http://") && !http_url.starts_with("https://")
-        {
+        if !http_url.starts_with("http://") && !http_url.starts_with("https://") {
             return http_url.to_string();
         }
         if let Some(rest) = http_url.strip_prefix("https://") {
