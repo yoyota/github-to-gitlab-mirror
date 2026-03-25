@@ -407,8 +407,14 @@ async fn mirror_one(
         git_runner.fetch_all(name, &clone_path).await?;
     } else {
         info!(repo = %name, "Cloning (mirror) from GitHub");
+        let gh_remote = if config.github_token.is_empty() {
+            repo.clone_url.clone()
+        } else {
+            repo.clone_url
+                .replacen("https://", &format!("https://{}@", config.github_token), 1)
+        };
         git_runner
-            .clone_mirror(name, &repo.ssh_url, &config.workdir)
+            .clone_mirror(name, &gh_remote, &config.workdir)
             .await?;
     }
 
