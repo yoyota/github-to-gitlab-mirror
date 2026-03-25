@@ -16,6 +16,8 @@ serde_json         = "1"
 clap               = { version = "4",    features = ["derive", "env"] }
 thiserror          = "1"
 futures            = "0.3"
+gitlab             = "0.1700"
+octocrab           = "0.41"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 urlencoding        = "2"
