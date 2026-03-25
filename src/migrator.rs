@@ -232,7 +232,7 @@ pub struct Migrator {
 
 impl Migrator {
     /// Production constructor — uses real HTTP clients and real git.
-    pub fn new(config: Config) -> Result<Self> {
+    pub async fn new(config: Config) -> Result<Self> {
         let github_base = config.github_api_base.clone();
         let gitlab_base = if config.gitlab_api_base.is_empty() {
             format!("https://{}", config.gitlab_host)
@@ -250,7 +250,8 @@ impl Migrator {
             &config.gitlab_group,
             &config.gitlab_token,
             &gitlab_base,
-        )?;
+        )
+        .await?;
 
         Ok(Self {
             github: Arc::new(github),

@@ -30,7 +30,7 @@ async fn main() {
 
     print_banner(&config);
 
-    let migrator = match Migrator::new(config) {
+    let migrator = match Migrator::new(config).await {
         Ok(m) => m,
         Err(e) => {
             eprintln!("{} {}", "Fatal:".red().bold(), e);
