@@ -173,10 +173,10 @@ Format: `https://oauth2:<token>@<host>/<group>/<repo>.git`
 Constructed by `GitLabClient::authenticated_remote()`. The token is embedded so `git push` never prompts for credentials. This URL is never logged — do not add logging that would print it.
 
 ### GitLab API URLs
-Constructed by `GitLabClient::api_url()`: `https://<host>/api/v4/<path>`. The `base_url` field is overridable (used in tests to point at a wiremock server). Never hardcode `https://gitlab.com`.
+Handled by the `gitlab` crate via `GitlabBuilder::new(host, token)`. In tests, pass the wiremock server's URI as `base_url` to `GitLabClient::new_with_base()`. Note: `build_async()` calls `GET /api/v4/user` during construction — every test must mock this endpoint.
 
 ### GitHub API URLs
-Constructed inline in `GitHubClient::list_repos_via_api()`: `<base_url>/orgs/<org>/repos?per_page=100&page=<n>`. The `base_url` field is overridable. Never hardcode `https://api.github.com`.
+Handled by `octocrab::OctocrabBuilder::base_uri(url)`. In tests, pass the wiremock server's URI as the base URL to `GitHubClient::new_with_base()`. Never hardcode `https://api.github.com`.
 
 ### Bare clone paths
 `git::bare_clone_path(workdir, repo_name)` returns `<workdir>/<repo_name>.git`. Always use this function — never construct bare clone paths manually.
@@ -216,13 +216,14 @@ When adding any shared state that needs to be updated by concurrent tasks, use `
 | Crate                            | Purpose                                                      |
 | -------------------------------- | ------------------------------------------------------------ |
 | `tokio` (full)                   | Async runtime, process spawning, filesystem ops              |
-| `reqwest` (json, rustls-tls)     | HTTP client for GitHub and GitLab APIs                       |
+| `octocrab`                       | GitHub API client — org repo listing with pagination         |
+| `gitlab`                         | GitLab API client (Kitware) — group/project management       |
+| `reqwest` (json, rustls-tls)     | HTTP transport layer used by octocrab/gitlab internally      |
 | `serde` / `serde_json`           | JSON serialisation for API request/response bodies           |
 | `clap` (derive, env)             | CLI argument parsing and env var binding                     |
 | `thiserror`                      | Derive macro for `MigrationError`                            |
 | `futures`                        | `StreamExt::buffer_unordered` for concurrent repo processing |
 | `tracing` / `tracing-subscriber` | Structured logging; `RUST_LOG` controls verbosity            |
-| `urlencoding`                    | Percent-encode the GitLab group name in API paths            |
 | `colored`                        | Terminal colour output in the summary and progress lines     |
 | **dev only** `wiremock`          | HTTP mock server for API-layer unit tests                    |
 | **dev only** `tempfile`          | Auto-cleaning temporary directories for filesystem tests     |
